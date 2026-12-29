@@ -11,7 +11,7 @@
 #   STEDGEAI_DIR  ST Edge AI Core installation
 #   CUBEIDE_DIR   folder containing stm32cubeide.exe (make, Arm GCC and ST-LINK tools come from it)
 #   N6_WORK_DIR   work folder on a local Windows drive: venv, config.json, compiled model
-#   CUBEPROG_CLI  standalone STM32_Programmer_CLI.exe; used if it exists, else the CubeIDE one
+#   CUBEPROG_CLI  standalone STM32_Programmer_CLI.exe (required, see toolchain.mk)
 # Tool versions: toolchain.mk (setup fails on any other installed version)
 #
 # Usage from the repo root: make -C firmware/stm32n6 <target>
@@ -30,7 +30,7 @@ RUN_JSON := $(HERE)build/run.json
 
 # After HERE: include appends to MAKEFILE_LIST
 include $(HERE)toolchain.mk
-export STEDGEAI_VERSION CUBEIDE_VERSION
+export STEDGEAI_VERSION CUBEIDE_VERSION CUBEPROG_VERSION
 
 # make -C ml to-stm32n6 [FORMAT=onnx] leaves exactly one model file here. Its format decides the
 # device name in results.json, so a TFLite and an ONNX measurement never overwrite each other.

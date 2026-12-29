@@ -8,8 +8,8 @@
 #   dk.sh measure <model> <run.json>   profile the loaded model and write run.json
 #
 # Configuration (Windows paths with forward slashes, exported by the Makefile):
-# STEDGEAI_DIR, CUBEIDE_DIR, N6_WORK_DIR and optionally CUBEPROG_CLI; the tested tool versions
-# STEDGEAI_VERSION and CUBEIDE_VERSION from toolchain.mk.
+# STEDGEAI_DIR, CUBEIDE_DIR, N6_WORK_DIR and CUBEPROG_CLI; the tested tool versions
+# STEDGEAI_VERSION, CUBEIDE_VERSION and CUBEPROG_VERSION from toolchain.mk.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -42,31 +42,35 @@ copy_scripts() {
     cp "$HERE"/scripts/*.py "$WORK/scripts/"
 }
 
-# Read by n6_loader.py: forward slashes only and no BOM. The standalone CubeProgrammer is used
-# when it is installed, otherwise the loader takes the one bundled with STM32CubeIDE.
+# Read by n6_loader.py: forward slashes only and no BOM. The loader takes GCC, make and the GDB
+# server from CubeIDE, the CubeProgrammer from CUBEPROG_CLI (toolchain.mk says why).
 write_loader_config() {
-    local programmer=""
-    if [[ -n ${CUBEPROG_CLI:-} && -f $(wslpath -u "$CUBEPROG_CLI") ]]; then
-        programmer=$(printf ',\n  "cubeProgrammerCLI_binary_path": "%s"' "$CUBEPROG_CLI")
-    fi
-    printf '{\n  "compiler_type": "gcc",\n  "cubeide_path": "%s"%s\n}\n' \
-        "$CUBEIDE_DIR" "$programmer" > "$WORK/config.json"
+    cat > "$WORK/config.json" << EOF
+{
+  "compiler_type": "gcc",
+  "cubeide_path": "$CUBEIDE_DIR",
+  "cubeProgrammerCLI_binary_path": "$CUBEPROG_CLI"
+}
+EOF
     cat "$WORK/config.json"
 }
 
-# Installed versions: ST's installer lists its packages in components.xml in the installation
-# root, one level above STEDGEAI_DIR (e.g. C:/ST/STEdgeAI); CubeIDE has an Eclipse product file.
+# Installed versions: ST's components.xml one level above STEDGEAI_DIR, CubeIDE's .eclipseproduct,
+# CubeProgrammer's bin/version
 check_versions() {
-    local components stedgeai cubeide
+    local components stedgeai cubeide cubeprog
     components=$(dirname "$(wslpath -u "$STEDGEAI_DIR")")/components.xml
     [[ -f $components ]] || fail "no $components (ST Edge AI Core not installed with ST's installer?)"
     stedgeai=$(sed -n '/<Name>stedgeai[0-9]*<\/Name>/,/<Version>/s:.*<Version>\(.*\)</Version>.*:\1:p' \
         "$components" | head -n 1)
     cubeide=$(sed -n 's/^version=//p' "$(wslpath -u "$CUBEIDE_DIR")/.eclipseproduct" | tr -d '\r')
+    cubeprog=$(tr -d '\r\n' < "$(dirname "$(wslpath -u "$CUBEPROG_CLI")")/version")
     [[ $stedgeai == "$STEDGEAI_VERSION" ]] ||
         fail "ST Edge AI Core ${stedgeai:-?} installed, tested is $STEDGEAI_VERSION (toolchain.mk)"
     [[ $cubeide == "$CUBEIDE_VERSION" ]] ||
         fail "STM32CubeIDE ${cubeide:-?} installed, tested is $CUBEIDE_VERSION (toolchain.mk)"
+    [[ $cubeprog == "$CUBEPROG_VERSION" ]] ||
+        fail "STM32CubeProgrammer ${cubeprog:-?} installed, tested is $CUBEPROG_VERSION (toolchain.mk)"
 }
 
 # Idempotent and fast (~1.5 s once installed), so generate runs it every time: the venv always
@@ -74,6 +78,7 @@ check_versions() {
 setup() {
     [[ -f $STEDGEAI ]] || fail "stedgeai not found: $STEDGEAI (set STEDGEAI_DIR)"
     [[ -d $(wslpath -u "$CUBEIDE_DIR")/plugins ]] || fail "no STM32CubeIDE in $CUBEIDE_DIR (set CUBEIDE_DIR)"
+    [[ -f $(wslpath -u "$CUBEPROG_CLI") ]] || fail "no STM32CubeProgrammer at $CUBEPROG_CLI (set CUBEPROG_CLI)"
     command -v uv.exe > /dev/null || fail "uv.exe not found (install uv on Windows)"
     check_versions
 
