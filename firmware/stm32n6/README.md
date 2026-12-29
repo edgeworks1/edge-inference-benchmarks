@@ -243,6 +243,8 @@ Excerpt from `checker.py` for the MLP:
   `device.attrs` in the output.
 - **Flash and RAM in `results.json`** cover the model only (weights + network code, activations +
   network state), not the whole validation app as on the nRF5340.
+- **`toolchain` in `results.json`:** the ST Edge AI Core and Neural-ART compiler versions as
+  reported by the compiler, plus the CubeIDE version, so older measurements stay traceable.
 
 ## Pitfalls
 

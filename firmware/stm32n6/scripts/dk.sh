@@ -118,7 +118,8 @@ measure() {
     name=$(basename "$1")
     copy_scripts
     in_work_dir "$PYTHON" scripts/run_json.py measure "$name" st_ai_output/network_c_info.json \
-        run.json --target "${TARGET:-stm32n6}" --ai-runner "$STEDGEAI_DIR/scripts/ai_runner"
+        run.json --target "${TARGET:-stm32n6}" --cubeide "$CUBEIDE_VERSION" \
+        --ai-runner "$STEDGEAI_DIR/scripts/ai_runner"
     mkdir -p "$(dirname "$run_json")"
     cp "$WORK/run.json" "$run_json"
 }
