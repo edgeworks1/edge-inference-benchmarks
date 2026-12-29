@@ -24,8 +24,21 @@ Device name in `results.json`: `stm32n6` for a TFLite model, `stm32n6-onnx` for 
 
 ## Quick start
 
-From the repo root, once the tools are installed ([section 1](#1-installation)) and the board is
-prepared ([section 3](#3-board-setup)):
+Required on Windows (how to install: [section 1](#1-installation)):
+
+| Tool | Version |
+|---|---|
+| ST Edge AI Core | **4.0.1** (build 20581; Neural-ART compiler 1.1.3) |
+| STM32CubeIDE | **1.18.1** (brings GNU Tools 13.3.rel1, ST-LINK driver) |
+| STM32CubeProgrammer | **2.23.0**, standalone (the 2.19 inside CubeIDE fails to erase the external flash) |
+
+Tested on Windows 11 with a NUCLEO-N657X0-Q (STLINK-V3EC). The three ST versions are pinned in
+[toolchain.mk](toolchain.mk): `make setup` stops if another version is installed, because the
+compiler decides the measured network. Upgrading means: install, change `toolchain.mk`, measure
+again. Keep the downloaded ST installers to be able to reinstall exactly these versions.
+
+From the repo root, once the tools are installed and the board is prepared
+([section 3](#3-board-setup)):
 
 ```bash
 make -C ml ckpt-to-stm32n6 CKPT=checkpoints/edge_bench_mlp.pt DATA=full              # TFLite
@@ -57,43 +70,32 @@ calls the Windows programs through WSL interop. They always run inside the Windo
 and never see a WSL path: `cmd` cannot enter `\\wsl.localhost\...`, and the `make` inside ST's
 loader fails on it. That is why the model and the helper script are copied to the work folder.
 
-## Tested versions
-
-| Component | Version |
-|---|---|
-| Windows | 11, no admin rights in daily use |
-| ST Edge AI Core | 4.0.1 (STM32CubeAI 12.0.1, Neural-ART compiler 1.1.3) |
-| STM32CubeIDE | 1.18.1 (GNU Tools for STM32 13.3.rel1, bundled CubeProgrammer 2.19) |
-| STM32CubeProgrammer (optional, standalone) | 2.23.0 |
-| uv | 0.11.3 (provides Python 3.11) |
-| Board | NUCLEO-N657X0-Q with STLINK-V3EC |
-
-Older or newer versions may work but are untested. With STM32CubeIDE 2.x in particular, the
-internal folder names that ST's loader searches for may change.
-
 ## 1. Installation
 
 | Tool | Purpose | Admin rights |
 |---|---|---|
 | [ST Edge AI Core](https://www.st.com/en/development-tools/stedgeai-core.html) | `stedgeai` (NPU compiler), validation app, loader and runner scripts | depends on the target folder |
-| [STM32CubeIDE](https://www.st.com/en/development-tools/stm32cubeide.html) | Arm GCC, `make`, `ST-LINK_gdbserver`, `STM32_Programmer_CLI`, ST-LINK driver | yes, once (driver) |
+| [STM32CubeIDE](https://www.st.com/en/development-tools/stm32cubeide.html) | Arm GCC, `make`, `ST-LINK_gdbserver`, ST-LINK driver | yes, once (driver) |
+| [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html) | `STM32_Programmer_CLI` (flashes the weights) | yes (default folder) |
 | [uv](https://docs.astral.sh/uv/) (Windows) | fetches Python 3.11 and creates the venv | no |
 
-Nothing else. Arm compiler, `make` and programmer are **not** installed separately and **not**
-added to `PATH`: ST's loader takes them from the CubeIDE installation. The standalone
-[STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html) is optional; if it
-is installed in its default location, it is used. All ST downloads need a free myST account.
+Nothing else. Arm compiler and `make` are **not** installed separately and **not** added to
+`PATH`: ST's loader takes them from the CubeIDE installation, the programmer from `CUBEPROG_CLI`
+([section 2](#2-paths)). CubeIDE also contains a CubeProgrammer (2.19), but it fails to erase the
+Nucleo's external flash (`failed to erase memory`). All ST downloads need a free myST account.
 
 **ST Edge AI Core:** run the Windows installer, select at least **STM32 / Neural-ART (STM32N6)**,
 and install into a folder you can write to **without admin rights**, e.g. `C:\ST\STEdgeAI\4.0`.
 Not `C:\Program Files`: the loader writes into the validation app inside this installation on
 every run. Check: `C:\ST\STEdgeAI\4.0\Utilities\windows\stedgeai.exe --version` prints
-`ST Edge AI Core v4.0.1-…`.
+`ST Edge AI Core v4.0.1-…`. `make setup` reads the version from `components.xml`, which ST's
+installer writes one level above `STEDGEAI_DIR` (here `C:\ST\STEdgeAI\`).
 
 **STM32CubeIDE:** run the installer (admin rights once, for the ST-LINK driver), e.g. into
 `C:\ST\STM32CubeIDE_1.18.1`. You never need to open the IDE. Check the driver: with the board on
 the **ST-LINK socket** ([section 3](#3-board-setup)), Device Manager lists
-**STMicroelectronics STLink Virtual COM Port (COMx)** under "Ports (COM & LPT)".
+**STMicroelectronics STLink Virtual COM Port (COMx)** under "Ports (COM & LPT)". With CubeIDE 2.x,
+the internal folder names that ST's loader searches for may change.
 
 **uv:** in a normal PowerShell, `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
 Then, in WSL, `uv.exe --version` must work (WSL finds Windows programs through the Windows `PATH`).
@@ -109,7 +111,7 @@ environment variables are needed:
 | `STEDGEAI_DIR` | `C:/ST/STEdgeAI/4.0` | root of the ST Edge AI installation |
 | `CUBEIDE_DIR` | `C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE` | folder containing `stm32cubeide.exe` (with `plugins\` below it) |
 | `N6_WORK_DIR` | `C:/work/n6` | work folder on a **local Windows drive**: venv, `config.json`, compiled model |
-| `CUBEPROG_CLI` | default install path of the standalone CubeProgrammer | used if it exists, else the CubeIDE one |
+| `CUBEPROG_CLI` | default install path of the standalone CubeProgrammer | `STM32_Programmer_CLI.exe` used by the loader |
 
 Override per call, always as Windows paths with `/`: `make -C firmware/stm32n6 measure N6_WORK_DIR=D:/n6`.
 
