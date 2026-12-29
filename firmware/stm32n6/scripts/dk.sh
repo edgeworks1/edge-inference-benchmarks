@@ -8,7 +8,8 @@
 #   dk.sh measure <model> <run.json>   profile the loaded model and write run.json
 #
 # Configuration (Windows paths with forward slashes, exported by the Makefile):
-# STEDGEAI_DIR, CUBEIDE_DIR, N6_WORK_DIR and optionally CUBEPROG_CLI.
+# STEDGEAI_DIR, CUBEIDE_DIR, N6_WORK_DIR and optionally CUBEPROG_CLI; the tested tool versions
+# STEDGEAI_VERSION and CUBEIDE_VERSION from toolchain.mk.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,7 +21,7 @@ readonly PYTHON=.venv/Scripts/python.exe
 readonly VALIDATION_APP=Projects/STM32N6570-DK/Applications/NPU_Validation
 
 usage() {
-    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -53,12 +54,28 @@ write_loader_config() {
     cat "$WORK/config.json"
 }
 
+# Installed versions: ST's installer lists its packages in components.xml in the installation
+# root, one level above STEDGEAI_DIR (e.g. C:/ST/STEdgeAI); CubeIDE has an Eclipse product file.
+check_versions() {
+    local components stedgeai cubeide
+    components=$(dirname "$(wslpath -u "$STEDGEAI_DIR")")/components.xml
+    [[ -f $components ]] || fail "no $components (ST Edge AI Core not installed with ST's installer?)"
+    stedgeai=$(sed -n '/<Name>stedgeai[0-9]*<\/Name>/,/<Version>/s:.*<Version>\(.*\)</Version>.*:\1:p' \
+        "$components" | head -n 1)
+    cubeide=$(sed -n 's/^version=//p' "$(wslpath -u "$CUBEIDE_DIR")/.eclipseproduct" | tr -d '\r')
+    [[ $stedgeai == "$STEDGEAI_VERSION" ]] ||
+        fail "ST Edge AI Core ${stedgeai:-?} installed, tested is $STEDGEAI_VERSION (toolchain.mk)"
+    [[ $cubeide == "$CUBEIDE_VERSION" ]] ||
+        fail "STM32CubeIDE ${cubeide:-?} installed, tested is $CUBEIDE_VERSION (toolchain.mk)"
+}
+
 # Idempotent and fast (~1.5 s once installed), so generate runs it every time: the venv always
 # matches requirements.txt in the repo, also after a git pull.
 setup() {
     [[ -f $STEDGEAI ]] || fail "stedgeai not found: $STEDGEAI (set STEDGEAI_DIR)"
     [[ -d $(wslpath -u "$CUBEIDE_DIR")/plugins ]] || fail "no STM32CubeIDE in $CUBEIDE_DIR (set CUBEIDE_DIR)"
     command -v uv.exe > /dev/null || fail "uv.exe not found (install uv on Windows)"
+    check_versions
 
     mkdir -p "$WORK"
     cp "$HERE/requirements.txt" "$WORK/"
