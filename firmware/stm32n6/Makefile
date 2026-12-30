@@ -6,6 +6,7 @@
 #   make generate   compile model/model.{tflite,onnx} (stedgeai generate), no board needed
 #   make load       generate + build the ST validation app with it and start it on the board
 #   make measure    load + profile on the board, record results -> ml/outputs/<checkpoint>/results.json
+#   make layers     load + time per layer (CPU) or epoch (NPU) -> build/layers/<device name>/
 #
 # Parameters (Windows paths with forward slashes):
 #   STEDGEAI_DIR  ST Edge AI Core installation
@@ -53,7 +54,7 @@ MODEL  := $(or $(wildcard $(HERE)model/model.*),$(HERE)model/model.tflite)
 TARGET := stm32n6$(if $(filter %.onnx,$(MODEL)),-onnx)$(if $(filter cpu,$(CORE)),-cpu)$(if $(filter 1,$(EC)),-ec)$(if $(filter ram,$(WEIGHTS)),-ram)
 export TARGET
 
-.PHONY: setup generate load measure
+.PHONY: setup generate load measure layers
 
 setup:
 	$(DK) setup
@@ -68,3 +69,6 @@ load: generate
 measure: load
 	$(DK) measure $(MODEL) $(RUN_JSON)
 	$(COMPOSE) run --rm -T ml results record < $(RUN_JSON)
+
+layers: load
+	$(DK) layers $(HERE)build/layers/$(TARGET)

@@ -56,6 +56,7 @@ trains first. One run takes 1.5 to 4 minutes, mostly building the validation app
 | `make generate` | `setup`, then compile `model/model.*` (NPU, or CPU with `CORE=cpu`); fails if it needs external RAM | no |
 | `make load` | `generate`, then build the validation app with it and start it | yes |
 | `make measure` | `load`, then profile 20 inferences and record the medians | yes |
+| `make layers` | `load`, then time per layer (CPU) or epoch (NPU) into `build/layers/` ([variants.md](variants.md)) | yes |
 
 ## Why Windows and not Docker like the nRF5340?
 

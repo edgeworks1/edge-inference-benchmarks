@@ -6,6 +6,7 @@
 #   dk.sh generate <model>   setup, then copy a .tflite/.onnx into the work folder and compile it
 #   dk.sh load               build the ST validation app with the compiled model and start it
 #   dk.sh measure <model> <run.json>   profile the loaded model and write run.json
+#   dk.sh layers <dir>       time per layer (CPU) or epoch (NPU) of the loaded model -> <dir>
 #
 # Configuration (Windows paths with forward slashes, exported by the Makefile):
 # STEDGEAI_DIR, CUBEIDE_DIR, N6_WORK_DIR and CUBEPROG_CLI; the tested tool versions
@@ -26,7 +27,7 @@ readonly APPS=Projects/STM32N6570-DK/Applications
 readonly CORE_FILE=st_ai_output/core
 
 usage() {
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
     exit 2
 }
 
@@ -172,10 +173,21 @@ measure() {
     cp "$WORK/run.json" "$run_json"
 }
 
+# The compiler's description of the layers/epochs goes along, to name them
+layers() {
+    local dir=$1
+    copy_scripts
+    in_work_dir "$PYTHON" scripts/run_json.py layers layers.json --ai-runner "$STEDGEAI_DIR/scripts/ai_runner"
+    mkdir -p "$dir"
+    cp "$WORK/layers.json" "$WORK/st_ai_output/network_c_info.json" \
+        "$WORK/st_ai_output/network_generate_report.txt" "$dir/"
+}
+
 case "${1:-}" in
     setup) (($# == 1)) || usage; setup ;;
     generate) (($# == 2)) || usage; generate "$2" ;;
     load) (($# == 1)) || usage; load ;;
     measure) (($# == 3)) || usage; measure "$2" "$3" ;;
+    layers) (($# == 2)) || usage; layers "$2" ;;
     *) usage ;;
 esac

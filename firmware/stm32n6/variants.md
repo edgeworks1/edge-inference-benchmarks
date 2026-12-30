@@ -45,3 +45,18 @@ itself only uses AXISRAM1. `n6_loader.py` writes them there through the debugger
 like the app (a product would copy them from flash at boot). In `results.json` they count as RAM.
 
 NPU only: for `CORE=cpu`, ST's `cm55_loader.py` refuses weights outside the external flash.
+
+## make layers: time per layer or epoch
+
+`make layers` takes the same variables as `measure` and writes to `build/layers/<device name>/`:
+
+| File | Content |
+| --- | --- |
+| `layers.json` | mean time per node in execution order (`index`) over 10 inferences: per model layer (`CORE=cpu`; `model_layer` = `m_id` in the report) or per NPU epoch (`model_layer` `-`) |
+| `network_generate_report.txt` | compiler report: names the layers (CPU build) |
+| `network_c_info.json` | compiler output: which layers each NPU epoch contains |
+
+- The NPU compiler merges several layers into one epoch and renames them, so CPU and NPU nodes
+  do not match one to one.
+- With `EC=1` ST's profiler reports whole epoch blocks, not single epochs: use `EC=0` per layer.
+- Per-layer timing adds a little overhead, so the sum is a few percent above `measure`.

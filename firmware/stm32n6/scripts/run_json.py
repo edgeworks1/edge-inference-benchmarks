@@ -5,6 +5,7 @@ this is the only place that turns device data into the device-independent ``run.
 
 - ``check <c_info>``: after compiling, fail if the model does not fit the Nucleo
 - ``measure <model> <c_info> <run.json>``: profile the loaded model over the ST-LINK COM port
+- ``layers <layers.json>``: time per layer (CPU build) or per NPU epoch
 """
 
 import argparse
@@ -65,8 +66,11 @@ def find_stlink_port() -> str:
     sys.exit("No STLINK-V3EC COM port found (is the board connected to the ST-LINK socket?)")
 
 
-def profile(port: str, inferences: int) -> dict[str, Any]:
-    """Run inferences with random inputs on the loaded model; return ST's profiler data."""
+def profile(port: str, inferences: int, per_layer: bool = False) -> dict[str, Any]:
+    """Run inferences with random inputs on the loaded model; return ST's profiler data.
+
+    Per-layer timing costs a little time per layer, so it gets warmed-up caches first.
+    """
     from stm_ai_runner import AiRunner
 
     runner = AiRunner()
@@ -76,7 +80,11 @@ def profile(port: str, inferences: int) -> dict[str, Any]:
     try:
         session = runner.session(runner.names[0])
         inputs = runner.generate_rnd_inputs(session.name, batch_size=inferences)
-        _, profiler = session.invoke(inputs, mode=AiRunner.Mode.PERF_ONLY, disable_pb=True)
+        mode = AiRunner.Mode.PERF_ONLY
+        if per_layer:
+            session.invoke(inputs, mode=mode, disable_pb=True)
+            mode |= AiRunner.Mode.PER_LAYER
+        _, profiler = session.invoke(inputs, mode=mode, disable_pb=True)
     finally:
         runner.disconnect()
     return profiler
@@ -96,6 +104,24 @@ def measurement(profiler: dict[str, Any]) -> dict[str, Any]:
         "inferences": len(cycles),
         "device": profiler["info"]["device"]["desc"],
     }
+
+
+def layer_times(profiler: dict[str, Any]) -> dict[str, Any]:
+    """Mean time per node in execution order: a model layer (CPU build) or an NPU epoch.
+
+    ``model_layer`` is the layer's number in the compiler report (ST's m_id), "-" for an epoch.
+    """
+    nodes = [
+        {
+            "index": index,
+            "model_layer": node["m_id"],
+            "type": node["layer_desc"],
+            "name": node["name"],
+            "duration_ms": statistics.fmean(node["c_durations"]),
+        }
+        for index, node in enumerate(profiler["c_nodes"])
+    ]
+    return {"total_ms": statistics.fmean(profiler["c_durations"]), "nodes": nodes}
 
 
 # The compiler records itself and its Neural-ART back end in c_info; names as in run.json
@@ -141,7 +167,7 @@ def run_json(
 
 
 def main() -> None:
-    """Dispatch to ``check`` or ``measure``."""
+    """Dispatch to ``check``, ``measure`` or ``layers``."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     check_cmd = commands.add_parser("check", help="check the compiled model against the Nucleo")
@@ -156,17 +182,27 @@ def main() -> None:
     measure_cmd.add_argument("--weights", choices=["flash", "ram"], default="flash")
     measure_cmd.add_argument("--inferences", type=int, default=20)
     measure_cmd.add_argument("--port", help="COM port (default: first STLINK-V3EC)")
+    layers_cmd = commands.add_parser("layers", help="time per layer/epoch, write layers.json")
+    layers_cmd.add_argument("output", type=Path)
+    layers_cmd.add_argument("--ai-runner", type=Path, required=True, help="STEdgeAI ai_runner")
+    layers_cmd.add_argument("--inferences", type=int, default=10)
+    layers_cmd.add_argument("--port", help="COM port (default: first STLINK-V3EC)")
     args = parser.parse_args()
 
-    c_info = json.loads(args.c_info.read_text())
     if args.command == "check":
-        check(c_info)
+        check(json.loads(args.c_info.read_text()))
         return
 
     # ST's runner module ships with STEdgeAI and is not installed into the venv
     sys.path.insert(0, str(args.ai_runner))
     port = args.port or find_stlink_port()
     print(f"Profiling {args.inferences} inferences on {port}")
+    if args.command == "layers":
+        layers = layer_times(profile(port, args.inferences, per_layer=True))
+        args.output.write_text(json.dumps(layers, indent=1) + "\n")
+        print(f"{len(layers['nodes'])} layers/epochs, {layers['total_ms']:.3f} ms -> {args.output}")
+        return
+    c_info = json.loads(args.c_info.read_text())
     run = run_json(
         args.target, args.model, c_info, profile(port, args.inferences), args.cubeide, args.weights
     )
