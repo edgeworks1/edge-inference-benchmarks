@@ -9,6 +9,7 @@ make -C firmware/stm32n6 measure CORE=cpu       # Cortex-M55 only          -> st
 make -C firmware/stm32n6 measure EC=1           # NPU + epoch controller   -> stm32n6-ec
 make -C firmware/stm32n6 measure WEIGHTS=ram    # NPU, weights in RAM      -> stm32n6-ram
 make -C firmware/stm32n6 measure EC=1 WEIGHTS=ram                         # -> stm32n6-ec-ram
+make -C firmware/stm32n6 measure CLOCK=flash=50 # flash at 50 MHz          -> stm32n6-flash50
 ```
 
 ## CORE=cpu: Cortex-M55 only
@@ -45,6 +46,26 @@ itself only uses AXISRAM1. `n6_loader.py` writes them there through the debugger
 like the app (a product would copy them from flash at boot). In `results.json` they count as RAM.
 
 NPU only: for `CORE=cpu`, ST's `cm55_loader.py` refuses weights outside the external flash.
+
+## CLOCK: one clock changed
+
+[scripts/clock_patch.py](scripts/clock_patch.py) patches `SystemClock_Config_HSI_overdrive` in the
+ST app's `Core/Src/system_clock_config.c` before the build; `dk.sh load` puts ST's original back
+afterwards (copy in the work folder, also restored at the start of the next `load` if a run
+crashed). All other clocks stay at maximum. Works for both cores.
+
+| Clock | Signal | Default | Patched source | Steps [MHz] |
+| --- | --- | --- | --- | --- |
+| `cpu` | IC1 | PLL1 800 MHz / 1 | PLL4 (unused by the apps) | 200, 350, 500, 650, 800 |
+| `flash` | IC3 → XSPI2 | PLL1 800 MHz / 4 = 200 MHz | PLL4, divider 1 | 50, 87.5, 125, 162.5, 200 |
+| `npu` | IC6 | PLL2 1 GHz | PLL2 (feeds only the NPU) | 200, 400, 600, 800, 1000 |
+
+- Not changed: bus IC2 = 400 MHz, NPU RAMs IC11 = 900 MHz, overdrive voltage.
+- The maxima are ST's overdrive values. The minima are chosen, not hardware limits: flash 50 MHz
+  is what ST's Cube AI Studio app uses, CPU 200 MHz is below the 400 MHz bus clock.
+- Only the steps in `PLL` in `clock_patch.py` are allowed (PLL factors with the VCO within
+  800–1600 MHz, as in ST's configurations); add a row there for other values.
+- Check: the app reports the CPU clock itself, `run.json` → `"device": "... @200/400MHz"`.
 
 ## make layers: time per layer or epoch
 

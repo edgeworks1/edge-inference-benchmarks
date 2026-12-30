@@ -12,19 +12,21 @@
 # STEDGEAI_DIR, CUBEIDE_DIR, N6_WORK_DIR and CUBEPROG_CLI; the tested tool versions
 # STEDGEAI_VERSION, CUBEIDE_VERSION and CUBEPROG_VERSION from toolchain.mk.
 # Variants: CORE=npu|cpu (Neural-ART NPU or Cortex-M55 only), EC=0|1 (NPU epoch controller),
-# WEIGHTS=flash|ram (NPU weights in the external flash or in internal RAM).
+# WEIGHTS=flash|ram (NPU weights in the external flash or in internal RAM), CLOCK=cpu|flash|npu=<MHz>.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(wslpath -u "$N6_WORK_DIR")
 STEDGEAI=$(wslpath -u "$STEDGEAI_DIR")/Utilities/windows/stedgeai.exe
-CORE=${CORE:-npu} EC=${EC:-0} WEIGHTS=${WEIGHTS:-flash}
-readonly HERE WORK STEDGEAI CORE EC WEIGHTS
+CORE=${CORE:-npu} EC=${EC:-0} WEIGHTS=${WEIGHTS:-flash} CLOCK=${CLOCK:-}
+readonly HERE WORK STEDGEAI CORE EC WEIGHTS CLOCK
 readonly PYTHON=.venv/Scripts/python.exe
 # ST's test applications; the loader copies network.c into one and builds it in place
 readonly APPS=Projects/STM32N6570-DK/Applications
 # Written by generate next to the compiled model: the core it was compiled for
 readonly CORE_FILE=st_ai_output/core
+# ST's original clock configuration (the same in both apps), saved before the first CLOCK patch
+readonly CLOCK_ORIGINAL=$WORK/system_clock_config.c
 
 usage() {
     sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'
@@ -143,21 +145,43 @@ generate() {
 # Flashes the weights into the external flash, then loads the app into RAM through the debugger.
 # ST has one app + loader per core. The loaders report failure only in their last line.
 start_app() {
-    local app=NPU_Validation loader=n6_loader.py
-    [[ $CORE == cpu ]] && app=CM55_Validation loader=cm55_loader.py
+    local app=$1 loader=n6_loader.py
+    [[ $app == CM55_Validation ]] && loader=cm55_loader.py
     in_work_dir "$PYTHON" "$STEDGEAI_DIR/scripts/N6_scripts/$loader" --config config.json \
         --build-config N6-Nucleo --network-file "$N6_WORK_DIR/st_ai_output/network.c" \
         --project-path "$STEDGEAI_DIR/$APPS/$app" 2>&1 | tee "$WORK/loader.log"
     grep -q "Start operation achieved successfully" "$WORK/loader.log"
 }
 
-# The debugger connection sometimes times out once ("Connection timed out"); a second try works.
+# Puts ST's original clock configuration back (nothing to do before the first CLOCK build)
+restore_clock_file() {
+    if [[ -f $CLOCK_ORIGINAL ]]; then cp "$CLOCK_ORIGINAL" "$1"; fi
+}
+
+# Builds the ST app for CORE with the compiled model and starts it on the board
 load() {
+    local app=NPU_Validation clock_file compiled_core status=0
+    [[ $CORE == cpu ]] && app=CM55_Validation
+    clock_file=$(wslpath -u "$STEDGEAI_DIR")/$APPS/$app/Core/Src/system_clock_config.c
+
+    # The compiled model must exist and match CORE
     [[ -f $WORK/$CORE_FILE ]] || fail "no compiled model in $N6_WORK_DIR (run make generate first)"
-    [[ $(< "$WORK/$CORE_FILE") == "$CORE" ]] ||
-        fail "model was compiled for CORE=$(< "$WORK/$CORE_FILE"), not $CORE (run make generate)"
-    start_app || start_app ||
-        fail "loading failed, see $N6_WORK_DIR/loader.log (board powered, ST tools closed?)"
+    compiled_core=$(cat "$WORK/$CORE_FILE")
+    [[ $compiled_core == "$CORE" ]] ||
+        fail "model was compiled for CORE=$compiled_core, not $CORE (run make generate)"
+
+    # CLOCK: patch ST's clock file from the saved original (restoring it first undoes a crashed run)
+    restore_clock_file "$clock_file"
+    if [[ -n $CLOCK ]]; then
+        [[ -f $CLOCK_ORIGINAL ]] || cp "$clock_file" "$CLOCK_ORIGINAL"
+        python3 "$HERE/scripts/clock_patch.py" "$CLOCK_ORIGINAL" "$CLOCK" > "$WORK/clock_patched.c"
+        cp "$WORK/clock_patched.c" "$clock_file"
+    fi
+
+    # Build and start, retry once (the debugger sometimes times out); then put the original back
+    start_app "$app" || start_app "$app" || status=1
+    restore_clock_file "$clock_file"
+    ((status == 0)) || fail "loading failed, see $N6_WORK_DIR/loader.log (board powered, ST tools closed?)"
 }
 
 # <model> names the file that was compiled; its work folder copy is what gets hashed.
