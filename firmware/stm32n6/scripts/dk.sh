@@ -107,12 +107,17 @@ generate() {
 
 # Flashes the weights into the external flash, then loads the app into RAM through the debugger.
 # The loader does not report failure in its exit code, only in its last line.
-load() {
-    [[ -f $WORK/st_ai_output/network.c ]] || fail "no compiled model in $N6_WORK_DIR (run make generate first)"
+start_app() {
     in_work_dir "$PYTHON" "$STEDGEAI_DIR/scripts/N6_scripts/n6_loader.py" --config config.json \
         --build-config N6-Nucleo --network-file "$N6_WORK_DIR/st_ai_output/network.c" \
         --project-path "$STEDGEAI_DIR/$VALIDATION_APP" 2>&1 | tee "$WORK/loader.log"
-    grep -q "Start operation achieved successfully" "$WORK/loader.log" ||
+    grep -q "Start operation achieved successfully" "$WORK/loader.log"
+}
+
+# The debugger connection sometimes times out once ("Connection timed out"); a second try works.
+load() {
+    [[ -f $WORK/st_ai_output/network.c ]] || fail "no compiled model in $N6_WORK_DIR (run make generate first)"
+    start_app || start_app ||
         fail "loading failed, see $N6_WORK_DIR/loader.log (board powered, ST tools closed?)"
 }
 
