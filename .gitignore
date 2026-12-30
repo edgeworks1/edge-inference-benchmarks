@@ -30,6 +30,7 @@ runs/
 .env
 
 # Drafts, notes & to-do lists
+/ml/experiments/stm32n6_parked/
 Pipeline_verbesserungen.txt
 To Do.md
 COMMANDS.md
