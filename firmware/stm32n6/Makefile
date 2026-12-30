@@ -3,7 +3,7 @@
 # scripts/dk.sh inside a Windows work folder; nothing here runs in Docker (README.md explains why).
 #
 #   make setup      create or update the work folder, venv and config.json (generate runs it too)
-#   make generate   compile model/model.{tflite,onnx} for the NPU (stedgeai generate), no board needed
+#   make generate   compile model/model.{tflite,onnx} (stedgeai generate), no board needed
 #   make load       generate + build the ST validation app with it and start it on the board
 #   make measure    load + profile on the board, record results -> ml/outputs/<checkpoint>/results.json
 #
@@ -13,6 +13,8 @@
 #   N6_WORK_DIR   work folder on a local Windows drive: venv, config.json, compiled model
 #   CUBEPROG_CLI  standalone STM32_Programmer_CLI.exe (required, see toolchain.mk)
 # Tool versions: toolchain.mk (setup fails on any other installed version)
+# Variants (variants.md):
+#   CORE   npu (default): Neural-ART NPU; cpu: Cortex-M55 only (ST's CM55_Validation app)
 #
 # Usage from the repo root: make -C firmware/stm32n6 <target>
 
@@ -21,6 +23,9 @@ CUBEIDE_DIR  ?= C:/ST/STM32CubeIDE_1.18.1/STM32CubeIDE
 N6_WORK_DIR  ?= C:/work/n6
 CUBEPROG_CLI ?= C:/Program Files/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin/STM32_Programmer_CLI.exe
 export STEDGEAI_DIR CUBEIDE_DIR N6_WORK_DIR CUBEPROG_CLI
+
+CORE ?= npu
+export CORE
 
 # Folder of this Makefile -> works from any current directory
 HERE     := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
@@ -32,10 +37,10 @@ RUN_JSON := $(HERE)build/run.json
 include $(HERE)toolchain.mk
 export STEDGEAI_VERSION CUBEIDE_VERSION CUBEPROG_VERSION
 
-# make -C ml to-stm32n6 [FORMAT=onnx] leaves exactly one model file here. Its format decides the
-# device name in results.json, so a TFLite and an ONNX measurement never overwrite each other.
+# make -C ml to-stm32n6 leaves one model file here. Device name = format + variant suffixes
+# (stm32n6, stm32n6-onnx-cpu, ...), so measurements never overwrite each other.
 MODEL  := $(or $(wildcard $(HERE)model/model.*),$(HERE)model/model.tflite)
-TARGET := stm32n6$(if $(filter %.onnx,$(MODEL)),-onnx)
+TARGET := stm32n6$(if $(filter %.onnx,$(MODEL)),-onnx)$(if $(filter cpu,$(CORE)),-cpu)
 export TARGET
 
 .PHONY: setup generate load measure

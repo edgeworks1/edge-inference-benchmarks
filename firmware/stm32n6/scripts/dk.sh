@@ -10,18 +10,22 @@
 # Configuration (Windows paths with forward slashes, exported by the Makefile):
 # STEDGEAI_DIR, CUBEIDE_DIR, N6_WORK_DIR and CUBEPROG_CLI; the tested tool versions
 # STEDGEAI_VERSION, CUBEIDE_VERSION and CUBEPROG_VERSION from toolchain.mk.
+# Variant: CORE=npu|cpu (Neural-ART NPU or Cortex-M55 only).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(wslpath -u "$N6_WORK_DIR")
 STEDGEAI=$(wslpath -u "$STEDGEAI_DIR")/Utilities/windows/stedgeai.exe
-readonly HERE WORK STEDGEAI
+CORE=${CORE:-npu}
+readonly HERE WORK STEDGEAI CORE
 readonly PYTHON=.venv/Scripts/python.exe
-# ST's test application; the loader copies network.c into it and builds it in place
-readonly VALIDATION_APP=Projects/STM32N6570-DK/Applications/NPU_Validation
+# ST's test applications; the loader copies network.c into one and builds it in place
+readonly APPS=Projects/STM32N6570-DK/Applications
+# Written by generate next to the compiled model: the core it was compiled for
+readonly CORE_FILE=st_ai_output/core
 
 usage() {
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -83,40 +87,55 @@ setup() {
     check_versions
 
     mkdir -p "$WORK"
-    cp "$HERE/requirements.txt" "$WORK/"
+    cp "$HERE/requirements.txt" "$HERE/config/cm55_mempool_nucleo.json" "$WORK/"
     in_work_dir uv.exe venv --allow-existing --python 3.11 .venv
     in_work_dir uv.exe pip install --python "$PYTHON" -r requirements.txt
     write_loader_config
     copy_scripts
 }
 
+# stedgeai options per core (why: variants.md)
+compile_args() {
+    case $CORE in
+        npu) echo "--st-neural-art" ;;
+        cpu) echo "--c-api legacy --binary --address 0x71000000 --memory-pool cm55_mempool_nucleo.json" ;;
+        *) fail "unknown CORE=$CORE (npu or cpu)" ;;
+    esac
+}
+
 # A fresh output folder per model, so a failed compile can never leave the previous model behind.
 generate() {
-    local model=$1 name
+    local model=$1 name args
     [[ -f $model ]] || fail "model not found: $model (run make -C ml to-stm32n6 first)"
     name=$(basename "$model")
+    args=$(compile_args)
 
     setup
     cp "$model" "$WORK/$name"
     rm -rf "$WORK/st_ai_output"
     # No stdin: without a terminal (CI, IDE task, piped make) stedgeai otherwise hangs forever
-    in_work_dir "$STEDGEAI" generate -m "$name" --target stm32n6 --st-neural-art -o st_ai_output \
-        < /dev/null
+    # shellcheck disable=SC2086 # args is a list of options
+    in_work_dir "$STEDGEAI" generate -m "$name" --target stm32n6 $args -o st_ai_output < /dev/null
     in_work_dir "$PYTHON" scripts/run_json.py check st_ai_output/network_c_info.json
+    echo "$CORE" > "$WORK/$CORE_FILE"
 }
 
 # Flashes the weights into the external flash, then loads the app into RAM through the debugger.
-# The loader does not report failure in its exit code, only in its last line.
+# ST has one app + loader per core. The loaders report failure only in their last line.
 start_app() {
-    in_work_dir "$PYTHON" "$STEDGEAI_DIR/scripts/N6_scripts/n6_loader.py" --config config.json \
+    local app=NPU_Validation loader=n6_loader.py
+    [[ $CORE == cpu ]] && app=CM55_Validation loader=cm55_loader.py
+    in_work_dir "$PYTHON" "$STEDGEAI_DIR/scripts/N6_scripts/$loader" --config config.json \
         --build-config N6-Nucleo --network-file "$N6_WORK_DIR/st_ai_output/network.c" \
-        --project-path "$STEDGEAI_DIR/$VALIDATION_APP" 2>&1 | tee "$WORK/loader.log"
+        --project-path "$STEDGEAI_DIR/$APPS/$app" 2>&1 | tee "$WORK/loader.log"
     grep -q "Start operation achieved successfully" "$WORK/loader.log"
 }
 
 # The debugger connection sometimes times out once ("Connection timed out"); a second try works.
 load() {
-    [[ -f $WORK/st_ai_output/network.c ]] || fail "no compiled model in $N6_WORK_DIR (run make generate first)"
+    [[ -f $WORK/$CORE_FILE ]] || fail "no compiled model in $N6_WORK_DIR (run make generate first)"
+    [[ $(< "$WORK/$CORE_FILE") == "$CORE" ]] ||
+        fail "model was compiled for CORE=$(< "$WORK/$CORE_FILE"), not $CORE (run make generate)"
     start_app || start_app ||
         fail "loading failed, see $N6_WORK_DIR/loader.log (board powered, ST tools closed?)"
 }

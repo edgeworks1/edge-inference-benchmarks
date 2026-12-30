@@ -21,6 +21,7 @@ build/run.json  →  edge-ib results record  →  ml/outputs/<checkpoint>/result
 The last line plays the same role as on the nRF5340: [scripts/run_json.py](scripts/run_json.py)
 turns the device data into the device-independent `run.json`, the only interface to the ML side.
 Device name in `results.json`: `stm32n6` for a TFLite model, `stm32n6-onnx` for an ONNX model.
+Variants add a suffix, e.g. `stm32n6-cpu` for the Cortex-M55 alone: see [variants.md](variants.md).
 
 ## Quick start
 
@@ -52,7 +53,7 @@ trains first. One run takes 1.5 to 4 minutes, mostly building the validation app
 | Target | What it does | Board |
 |---|---|---|
 | `make setup` | create or update the work folder, venv and `config.json`; optional, `generate` runs it | no |
-| `make generate` | `setup`, then compile `model/model.*` for the NPU; fails if it needs external RAM | no |
+| `make generate` | `setup`, then compile `model/model.*` (NPU, or CPU with `CORE=cpu`); fails if it needs external RAM | no |
 | `make load` | `generate`, then build the validation app with it and start it | yes |
 | `make measure` | `load`, then profile 20 inferences and record the medians | yes |
 

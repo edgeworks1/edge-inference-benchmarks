@@ -17,7 +17,8 @@ from typing import Any
 
 BAUD_RATE = 921600
 STLINK_V3EC_USB_ID = (0x0483, 0x3754)  # its virtual COM port talks to the ST validation app
-# The runner reports per inference: [pre, NPU, post, total, ...] MCU cycles; the total is used
+# The runner reports MCU cycles per inference: the NPU app [pre, NPU, post, total, ...], the
+# CPU-only app (CM55_Validation) only [total]. The total is used.
 TOTAL_CYCLES_INDEX = 3
 # External RAM of the STM32N6570-DK; the compiler's default memory map includes it, the Nucleo
 # has none. A model that places anything there cannot run on the Nucleo.
@@ -81,9 +82,14 @@ def profile(port: str, inferences: int) -> dict[str, Any]:
     return profiler
 
 
+def total_cycles(values: list[int]) -> int:
+    """Total MCU cycles of one inference, for the NPU and the CPU-only app."""
+    return values[TOTAL_CYCLES_INDEX] if len(values) > TOTAL_CYCLES_INDEX else values[0]
+
+
 def measurement(profiler: dict[str, Any]) -> dict[str, Any]:
     """Reduce the per-inference values to medians, robust against a slow first inference."""
-    cycles = [values[TOTAL_CYCLES_INDEX] for values in profiler["debug"]["counters"]["values"]]
+    cycles = [total_cycles(values) for values in profiler["debug"]["counters"]["values"]]
     return {
         "cycles": int(statistics.median(cycles)),
         "latency_us": round(statistics.median(profiler["c_durations"]) * 1000),
