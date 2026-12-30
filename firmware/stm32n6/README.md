@@ -245,7 +245,8 @@ Excerpt from `checker.py` for the MLP:
 - **Clocks:** the validation app runs in overdrive mode (MCU 800 MHz, NPU 1 GHz), see
   `device.attrs` in the output.
 - **Flash and RAM in `results.json`** cover the model only (weights + network code, activations +
-  network state), not the whole validation app as on the nRF5340.
+  network state), not the whole validation app as on the nRF5340. With `WEIGHTS=ram` the weights
+  count as RAM.
 - **`toolchain` in `results.json`:** the ST Edge AI Core and Neural-ART compiler versions as
   reported by the compiler, plus the CubeIDE version, so older measurements stay traceable.
 

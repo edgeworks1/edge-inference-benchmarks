@@ -114,21 +114,28 @@ def toolchain(c_info: dict[str, Any], cubeide: str) -> dict[str, str]:
 
 # run.json
 def run_json(
-    target: str, model: Path, c_info: dict[str, Any], profiler: dict[str, Any], cubeide: str
+    target: str,
+    model: Path,
+    c_info: dict[str, Any],
+    profiler: dict[str, Any],
+    cubeide: str,
+    weights: str,
 ) -> dict:
     """Combine model hash, board measurement and compiled footprint into the run.json format.
 
     Flash and RAM cover the model only (weights + network code, activations + network state),
-    not the whole validation app as on the nRF.
+    not the whole validation app as on the nRF. ``weights`` says where the weights are.
     """
     memory = footprint(c_info)
+    flash_weights = memory["weights_bytes"] if weights == "flash" else 0
+    ram_weights = memory["weights_bytes"] - flash_weights
     return {
         "target": target,
         "model_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
         **measurement(profiler),
         "arena_used_bytes": memory["activations_bytes"],
-        "flash_bytes": memory["weights_bytes"] + memory["network_code_bytes"],
-        "ram_bytes": memory["activations_bytes"] + memory["network_ram_bytes"],
+        "flash_bytes": flash_weights + memory["network_code_bytes"],
+        "ram_bytes": ram_weights + memory["activations_bytes"] + memory["network_ram_bytes"],
         "toolchain": toolchain(c_info, cubeide),
     }
 
@@ -146,6 +153,7 @@ def main() -> None:
     measure_cmd.add_argument("--ai-runner", type=Path, required=True, help="STEdgeAI ai_runner")
     measure_cmd.add_argument("--target", default="stm32n6", help="device name in results.json")
     measure_cmd.add_argument("--cubeide", required=True, help="STM32CubeIDE version")
+    measure_cmd.add_argument("--weights", choices=["flash", "ram"], default="flash")
     measure_cmd.add_argument("--inferences", type=int, default=20)
     measure_cmd.add_argument("--port", help="COM port (default: first STLINK-V3EC)")
     args = parser.parse_args()
@@ -159,7 +167,9 @@ def main() -> None:
     sys.path.insert(0, str(args.ai_runner))
     port = args.port or find_stlink_port()
     print(f"Profiling {args.inferences} inferences on {port}")
-    run = run_json(args.target, args.model, c_info, profile(port, args.inferences), args.cubeide)
+    run = run_json(
+        args.target, args.model, c_info, profile(port, args.inferences), args.cubeide, args.weights
+    )
     args.output.write_text(json.dumps(run, indent=2) + "\n")
     print(json.dumps(run, indent=2))
 

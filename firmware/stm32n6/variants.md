@@ -7,6 +7,8 @@ Make variables that change what is measured. Each variant gets its own device na
 make -C firmware/stm32n6 measure                # NPU (default)            -> stm32n6
 make -C firmware/stm32n6 measure CORE=cpu       # Cortex-M55 only          -> stm32n6-cpu
 make -C firmware/stm32n6 measure EC=1           # NPU + epoch controller   -> stm32n6-ec
+make -C firmware/stm32n6 measure WEIGHTS=ram    # NPU, weights in RAM      -> stm32n6-ram
+make -C firmware/stm32n6 measure EC=1 WEIGHTS=ram                         # -> stm32n6-ec-ram
 ```
 
 ## CORE=cpu: Cortex-M55 only
@@ -32,3 +34,14 @@ The NPU runs chains of hardware epochs on its own instead of the CPU starting ea
 writes a Neural-ART profile `ec` into the work folder: ST's `default` profile (options and memory
 map, as `--st-neural-art` uses without a profile) plus `--enable-epoch-controller`, so that is the
 only difference. Needs the NPU (`CORE=cpu EC=1` is an error).
+
+## WEIGHTS=ram: NPU weights in internal RAM
+
+By default the weights live in the external flash and are read from it on every inference.
+`WEIGHTS=ram` compiles with ST's memory map without external memories
+(`scripts/N6_scripts/my_mpools/stm32n6__noextmem.mpool`), otherwise ST's `default` profile as
+for EC. The weights then go to AXISRAM2 and the NPU RAMs (AXISRAM3–6), up to ~2.7 MB; the NPU app
+itself only uses AXISRAM1. `n6_loader.py` writes them there through the debugger when loading,
+like the app (a product would copy them from flash at boot). In `results.json` they count as RAM.
+
+NPU only: for `CORE=cpu`, ST's `cm55_loader.py` refuses weights outside the external flash.

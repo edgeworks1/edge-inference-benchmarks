@@ -10,14 +10,15 @@
 # Configuration (Windows paths with forward slashes, exported by the Makefile):
 # STEDGEAI_DIR, CUBEIDE_DIR, N6_WORK_DIR and CUBEPROG_CLI; the tested tool versions
 # STEDGEAI_VERSION, CUBEIDE_VERSION and CUBEPROG_VERSION from toolchain.mk.
-# Variants: CORE=npu|cpu (Neural-ART NPU or Cortex-M55 only), EC=0|1 (NPU epoch controller).
+# Variants: CORE=npu|cpu (Neural-ART NPU or Cortex-M55 only), EC=0|1 (NPU epoch controller),
+# WEIGHTS=flash|ram (NPU weights in the external flash or in internal RAM).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(wslpath -u "$N6_WORK_DIR")
 STEDGEAI=$(wslpath -u "$STEDGEAI_DIR")/Utilities/windows/stedgeai.exe
-CORE=${CORE:-npu} EC=${EC:-0}
-readonly HERE WORK STEDGEAI CORE EC
+CORE=${CORE:-npu} EC=${EC:-0} WEIGHTS=${WEIGHTS:-flash}
+readonly HERE WORK STEDGEAI CORE EC WEIGHTS
 readonly PYTHON=.venv/Scripts/python.exe
 # ST's test applications; the loader copies network.c into one and builds it in place
 readonly APPS=Projects/STM32N6570-DK/Applications
@@ -25,7 +26,7 @@ readonly APPS=Projects/STM32N6570-DK/Applications
 readonly CORE_FILE=st_ai_output/core
 
 usage() {
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -77,12 +78,17 @@ check_versions() {
         fail "STM32CubeProgrammer ${cubeprog:-?} installed, tested is $CUBEPROG_VERSION (toolchain.mk)"
 }
 
-# Profile "ec" = ST's "default" profile (its neural_art.json) plus the epoch controller
+# ST's "default" profile (its neural_art.json) plus the epoch controller (ec) and/or ST's memory
+# map without external memories (ram)
 write_neural_art_profile() {
     local options="--native-float --cache-maintenance --Ocache-opt --enable-virtual-mem-pools --Os --Oauto-sched"
     local pool="$STEDGEAI_DIR/Utilities/windows/targets/stm32/resources/NPU/STM32N6xx/stm32n6.mpool"
+    local ram_pool="$STEDGEAI_DIR/scripts/N6_scripts/my_mpools/stm32n6__noextmem.mpool"
     cat > "$WORK/neural_art.json" << EOF
-{"Profiles": {"ec": {"memory_pool": "$pool", "options": "$options --enable-epoch-controller"}}}
+{"Profiles": {
+  "ec": {"memory_pool": "$pool", "options": "$options --enable-epoch-controller"},
+  "ram": {"memory_pool": "$ram_pool", "options": "$options"},
+  "ram_ec": {"memory_pool": "$ram_pool", "options": "$options --enable-epoch-controller"}}}
 EOF
 }
 
@@ -107,7 +113,8 @@ setup() {
 # stedgeai options per core (why: variants.md)
 compile_args() {
     local profile=""
-    [[ $EC == 1 ]] && profile=ec
+    [[ $WEIGHTS == ram ]] && profile=ram
+    [[ $EC == 1 ]] && profile=${profile:+${profile}_}ec
     case $CORE in
         npu) echo "--st-neural-art${profile:+ $profile@neural_art.json}" ;;
         cpu) echo "--c-api legacy --binary --address 0x71000000 --memory-pool cm55_mempool_nucleo.json" ;;
@@ -159,7 +166,7 @@ measure() {
     name=$(basename "$1")
     copy_scripts
     in_work_dir "$PYTHON" scripts/run_json.py measure "$name" st_ai_output/network_c_info.json \
-        run.json --target "${TARGET:-stm32n6}" --cubeide "$CUBEIDE_VERSION" \
+        run.json --target "${TARGET:-stm32n6}" --cubeide "$CUBEIDE_VERSION" --weights "$WEIGHTS" \
         --ai-runner "$STEDGEAI_DIR/scripts/ai_runner"
     mkdir -p "$(dirname "$run_json")"
     cp "$WORK/run.json" "$run_json"

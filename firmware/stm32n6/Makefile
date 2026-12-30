@@ -16,6 +16,7 @@
 # Variants (variants.md):
 #   CORE   npu (default): Neural-ART NPU; cpu: Cortex-M55 only (ST's CM55_Validation app)
 #   EC     1: NPU epoch controller on (default 0)
+#   WEIGHTS flash (default): weights in the external flash; ram: in internal RAM (NPU only)
 #
 # Usage from the repo root: make -C firmware/stm32n6 <target>
 
@@ -25,11 +26,15 @@ N6_WORK_DIR  ?= C:/work/n6
 CUBEPROG_CLI ?= C:/Program Files/STMicroelectronics/STM32Cube/STM32CubeProgrammer/bin/STM32_Programmer_CLI.exe
 export STEDGEAI_DIR CUBEIDE_DIR N6_WORK_DIR CUBEPROG_CLI
 
-CORE ?= npu
-EC   ?= 0
-export CORE EC
+CORE    ?= npu
+EC      ?= 0
+WEIGHTS ?= flash
+export CORE EC WEIGHTS
 ifeq ($(CORE)$(EC),cpu1)
 $(error EC=1 needs the NPU, not CORE=cpu)
+endif
+ifeq ($(CORE)$(WEIGHTS),cpuram)
+$(error WEIGHTS=ram needs the NPU, not CORE=cpu)
 endif
 
 # Folder of this Makefile -> works from any current directory
@@ -45,7 +50,7 @@ export STEDGEAI_VERSION CUBEIDE_VERSION CUBEPROG_VERSION
 # make -C ml to-stm32n6 leaves one model file here. Device name = format + variant suffixes
 # (stm32n6, stm32n6-onnx-cpu, ...), so measurements never overwrite each other.
 MODEL  := $(or $(wildcard $(HERE)model/model.*),$(HERE)model/model.tflite)
-TARGET := stm32n6$(if $(filter %.onnx,$(MODEL)),-onnx)$(if $(filter cpu,$(CORE)),-cpu)$(if $(filter 1,$(EC)),-ec)
+TARGET := stm32n6$(if $(filter %.onnx,$(MODEL)),-onnx)$(if $(filter cpu,$(CORE)),-cpu)$(if $(filter 1,$(EC)),-ec)$(if $(filter ram,$(WEIGHTS)),-ram)
 export TARGET
 
 .PHONY: setup generate load measure
