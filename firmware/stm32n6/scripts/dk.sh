@@ -63,22 +63,27 @@ EOF
     cat "$WORK/config.json"
 }
 
-# Installed versions: ST's components.xml one level above STEDGEAI_DIR, CubeIDE's .eclipseproduct,
-# CubeProgrammer's bin/version
+# Fails unless an installed version is the tested one from toolchain.mk
+check_version() {
+    local tool=$1 installed=$2 tested=$3
+    [[ $installed == "$tested" ]] || fail "$tool ${installed:-?} installed, tested is $tested (toolchain.mk)"
+}
+
+# Compares the installed ST tools with toolchain.mk
 check_versions() {
     local components stedgeai cubeide cubeprog
+
+    # Installed versions: ST's components.xml one level above STEDGEAI_DIR (package "stedgeai…"),
+    # CubeIDE's .eclipseproduct, CubeProgrammer's bin/version
     components=$(dirname "$(wslpath -u "$STEDGEAI_DIR")")/components.xml
     [[ -f $components ]] || fail "no $components (ST Edge AI Core not installed with ST's installer?)"
-    stedgeai=$(sed -n '/<Name>stedgeai[0-9]*<\/Name>/,/<Version>/s:.*<Version>\(.*\)</Version>.*:\1:p' \
-        "$components" | head -n 1)
+    stedgeai=$(grep -m 1 -A 10 '<Name>stedgeai' "$components" | grep -m 1 -oP '<Version>\K[^<]+')
     cubeide=$(sed -n 's/^version=//p' "$(wslpath -u "$CUBEIDE_DIR")/.eclipseproduct" | tr -d '\r')
     cubeprog=$(tr -d '\r\n' < "$(dirname "$(wslpath -u "$CUBEPROG_CLI")")/version")
-    [[ $stedgeai == "$STEDGEAI_VERSION" ]] ||
-        fail "ST Edge AI Core ${stedgeai:-?} installed, tested is $STEDGEAI_VERSION (toolchain.mk)"
-    [[ $cubeide == "$CUBEIDE_VERSION" ]] ||
-        fail "STM32CubeIDE ${cubeide:-?} installed, tested is $CUBEIDE_VERSION (toolchain.mk)"
-    [[ $cubeprog == "$CUBEPROG_VERSION" ]] ||
-        fail "STM32CubeProgrammer ${cubeprog:-?} installed, tested is $CUBEPROG_VERSION (toolchain.mk)"
+
+    check_version "ST Edge AI Core" "$stedgeai" "$STEDGEAI_VERSION"
+    check_version "STM32CubeIDE" "$cubeide" "$CUBEIDE_VERSION"
+    check_version "STM32CubeProgrammer" "$cubeprog" "$CUBEPROG_VERSION"
 }
 
 # ST's "default" profile (its neural_art.json) plus the epoch controller (ec) and/or ST's memory
@@ -98,12 +103,14 @@ EOF
 # Idempotent and fast (~1.5 s once installed), so generate runs it every time: the venv always
 # matches requirements.txt in the repo, also after a git pull.
 setup() {
+    # The tools must be installed where the Makefile says, in the tested versions
     [[ -f $STEDGEAI ]] || fail "stedgeai not found: $STEDGEAI (set STEDGEAI_DIR)"
     [[ -d $(wslpath -u "$CUBEIDE_DIR")/plugins ]] || fail "no STM32CubeIDE in $CUBEIDE_DIR (set CUBEIDE_DIR)"
     [[ -f $(wslpath -u "$CUBEPROG_CLI") ]] || fail "no STM32CubeProgrammer at $CUBEPROG_CLI (set CUBEPROG_CLI)"
     command -v uv.exe > /dev/null || fail "uv.exe not found (install uv on Windows)"
     check_versions
 
+    # Work folder: venv, config files for ST's scripts, our helper scripts
     mkdir -p "$WORK"
     cp "$HERE/requirements.txt" "$HERE/config/cm55_mempool_nucleo.json" "$WORK/"
     in_work_dir uv.exe venv --allow-existing --python 3.11 .venv
@@ -125,19 +132,22 @@ compile_args() {
     esac
 }
 
-# A fresh output folder per model, so a failed compile can never leave the previous model behind.
+# Compiles a .tflite/.onnx for CORE (EC, WEIGHTS) into st_ai_output/ in the work folder
 generate() {
     local model=$1 name args
     [[ -f $model ]] || fail "model not found: $model (run make -C ml to-stm32n6 first)"
     name=$(basename "$model")
     args=$(compile_args)
 
+    # Fresh output folder, so a failed compile never leaves the previous model behind. No stdin:
+    # without a terminal (CI, IDE task, piped make) stedgeai otherwise hangs forever.
     setup
     cp "$model" "$WORK/$name"
     rm -rf "$WORK/st_ai_output"
-    # No stdin: without a terminal (CI, IDE task, piped make) stedgeai otherwise hangs forever
     # shellcheck disable=SC2086 # args is a list of options
     in_work_dir "$STEDGEAI" generate -m "$name" --target stm32n6 $args -o st_ai_output < /dev/null
+
+    # Stop if it does not fit the Nucleo; note the core for load
     in_work_dir "$PYTHON" scripts/run_json.py check st_ai_output/network_c_info.json
     echo "$CORE" > "$WORK/$CORE_FILE"
 }
