@@ -15,6 +15,7 @@
 # Tool versions: toolchain.mk (setup fails on any other installed version)
 # Variants (variants.md):
 #   CORE   npu (default): Neural-ART NPU; cpu: Cortex-M55 only (ST's CM55_Validation app)
+#   EC     1: NPU epoch controller on (default 0)
 #
 # Usage from the repo root: make -C firmware/stm32n6 <target>
 
@@ -25,7 +26,11 @@ CUBEPROG_CLI ?= C:/Program Files/STMicroelectronics/STM32Cube/STM32CubeProgramme
 export STEDGEAI_DIR CUBEIDE_DIR N6_WORK_DIR CUBEPROG_CLI
 
 CORE ?= npu
-export CORE
+EC   ?= 0
+export CORE EC
+ifeq ($(CORE)$(EC),cpu1)
+$(error EC=1 needs the NPU, not CORE=cpu)
+endif
 
 # Folder of this Makefile -> works from any current directory
 HERE     := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
@@ -40,7 +45,7 @@ export STEDGEAI_VERSION CUBEIDE_VERSION CUBEPROG_VERSION
 # make -C ml to-stm32n6 leaves one model file here. Device name = format + variant suffixes
 # (stm32n6, stm32n6-onnx-cpu, ...), so measurements never overwrite each other.
 MODEL  := $(or $(wildcard $(HERE)model/model.*),$(HERE)model/model.tflite)
-TARGET := stm32n6$(if $(filter %.onnx,$(MODEL)),-onnx)$(if $(filter cpu,$(CORE)),-cpu)
+TARGET := stm32n6$(if $(filter %.onnx,$(MODEL)),-onnx)$(if $(filter cpu,$(CORE)),-cpu)$(if $(filter 1,$(EC)),-ec)
 export TARGET
 
 .PHONY: setup generate load measure

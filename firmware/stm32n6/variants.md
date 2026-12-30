@@ -6,6 +6,7 @@ Make variables that change what is measured. Each variant gets its own device na
 ```bash
 make -C firmware/stm32n6 measure                # NPU (default)            -> stm32n6
 make -C firmware/stm32n6 measure CORE=cpu       # Cortex-M55 only          -> stm32n6-cpu
+make -C firmware/stm32n6 measure EC=1           # NPU + epoch controller   -> stm32n6-ec
 ```
 
 ## CORE=cpu: Cortex-M55 only
@@ -24,3 +25,10 @@ make -C firmware/stm32n6 measure CORE=cpu       # Cortex-M55 only          -> st
 - The CPU app reports one cycle counter per inference instead of four; `run_json.py` handles both.
 - `generate` writes the core into `st_ai_output/core`; `load` refuses a model compiled for the
   other core.
+
+## EC=1: epoch controller
+
+The NPU runs chains of hardware epochs on its own instead of the CPU starting each one. `dk.sh`
+writes a Neural-ART profile `ec` into the work folder: ST's `default` profile (options and memory
+map, as `--st-neural-art` uses without a profile) plus `--enable-epoch-controller`, so that is the
+only difference. Needs the NPU (`CORE=cpu EC=1` is an error).

@@ -10,14 +10,14 @@
 # Configuration (Windows paths with forward slashes, exported by the Makefile):
 # STEDGEAI_DIR, CUBEIDE_DIR, N6_WORK_DIR and CUBEPROG_CLI; the tested tool versions
 # STEDGEAI_VERSION, CUBEIDE_VERSION and CUBEPROG_VERSION from toolchain.mk.
-# Variant: CORE=npu|cpu (Neural-ART NPU or Cortex-M55 only).
+# Variants: CORE=npu|cpu (Neural-ART NPU or Cortex-M55 only), EC=0|1 (NPU epoch controller).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(wslpath -u "$N6_WORK_DIR")
 STEDGEAI=$(wslpath -u "$STEDGEAI_DIR")/Utilities/windows/stedgeai.exe
-CORE=${CORE:-npu}
-readonly HERE WORK STEDGEAI CORE
+CORE=${CORE:-npu} EC=${EC:-0}
+readonly HERE WORK STEDGEAI CORE EC
 readonly PYTHON=.venv/Scripts/python.exe
 # ST's test applications; the loader copies network.c into one and builds it in place
 readonly APPS=Projects/STM32N6570-DK/Applications
@@ -77,6 +77,15 @@ check_versions() {
         fail "STM32CubeProgrammer ${cubeprog:-?} installed, tested is $CUBEPROG_VERSION (toolchain.mk)"
 }
 
+# Profile "ec" = ST's "default" profile (its neural_art.json) plus the epoch controller
+write_neural_art_profile() {
+    local options="--native-float --cache-maintenance --Ocache-opt --enable-virtual-mem-pools --Os --Oauto-sched"
+    local pool="$STEDGEAI_DIR/Utilities/windows/targets/stm32/resources/NPU/STM32N6xx/stm32n6.mpool"
+    cat > "$WORK/neural_art.json" << EOF
+{"Profiles": {"ec": {"memory_pool": "$pool", "options": "$options --enable-epoch-controller"}}}
+EOF
+}
+
 # Idempotent and fast (~1.5 s once installed), so generate runs it every time: the venv always
 # matches requirements.txt in the repo, also after a git pull.
 setup() {
@@ -91,13 +100,16 @@ setup() {
     in_work_dir uv.exe venv --allow-existing --python 3.11 .venv
     in_work_dir uv.exe pip install --python "$PYTHON" -r requirements.txt
     write_loader_config
+    write_neural_art_profile
     copy_scripts
 }
 
 # stedgeai options per core (why: variants.md)
 compile_args() {
+    local profile=""
+    [[ $EC == 1 ]] && profile=ec
     case $CORE in
-        npu) echo "--st-neural-art" ;;
+        npu) echo "--st-neural-art${profile:+ $profile@neural_art.json}" ;;
         cpu) echo "--c-api legacy --binary --address 0x71000000 --memory-pool cm55_mempool_nucleo.json" ;;
         *) fail "unknown CORE=$CORE (npu or cpu)" ;;
     esac
