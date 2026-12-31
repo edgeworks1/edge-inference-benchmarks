@@ -1,7 +1,8 @@
 # STM32N6 variants
 
 Make variables that change what is measured. Each variant gets its own device name in
-`results.json`, so measurements never overwrite each other.
+`results.json`, so measurements never overwrite each other. What the variants showed:
+[docs/stm32n6/](../../docs/stm32n6/).
 
 ```bash
 make -C firmware/stm32n6 measure                # NPU (default)            -> stm32n6
