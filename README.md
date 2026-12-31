@@ -103,6 +103,19 @@ Cycles = MCU cycles per inference. Arena = activation memory; Flash and RAM cove
 (weights + network code, activations + network state), not the whole app as on the nRF5340.
 MAE columns always refer to the TFLite export. No FP32 rows: the NPU needs INT8.
 
+**More on the STM32N6** (Cortex-M55 alone, epoch controller, weights in RAM, clocks:
+[variants](firmware/stm32n6/variants.md)), in short:
+
+- The NPU makes the MobileNets 2.9–3.5× faster than the Cortex-M55 alone, 4.2–5.4× with the
+  epoch controller; the tiny MLP only profits with it (99 → 64 µs, CPU alone 87 µs).
+  [cpu_vs_npu.md](docs/stm32n6/cpu_vs_npu.md)
+- `mobilenet` is bound by memory, not compute: flash clock 50 → 200 MHz makes it 2.8× faster,
+  weights in internal RAM 1.7×, an NPU clock above 400 MHz almost nothing.
+  [clock_sweep.md](docs/stm32n6/clock_sweep.md)
+- On the model side, global pooling as `avg_pool2d` plus RAM and epoch controller: 6,772 → 1,670 µs
+  (4×) at the same accuracy; prime input channel counts above 128 cost up to +71 %.
+  [npu_alignment.md](docs/stm32n6/npu_alignment.md)
+
 ## Outputs
 
 Each checkpoint gets one folder in `ml/outputs/`, mirroring its path in `ml/checkpoints/`:
@@ -143,7 +156,7 @@ firmware/nrf5340/   Zephyr / NCS 2.6.0 app: runs the model, prints per-layer cyc
 firmware/stm32n6/   no own firmware: ST's compiler + validation app, called from WSL via interop
   scripts/          dk.sh: Windows tool calls; run_json.py: profile over the COM port -> run.json
   Makefile          setup, compile, load, measure
-docs/               setup guides, ARCHITECTURE.md (concepts and design decisions)
+docs/               setup guides, ARCHITECTURE.md (concepts and design decisions), stm32n6/ results
 compose.yaml        all containers: ml, ml-gpu, fw, renode
 ```
 

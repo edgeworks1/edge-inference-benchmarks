@@ -31,6 +31,7 @@ runs/
 
 # Drafts, notes & to-do lists
 /ml/experiments/stm32n6_parked/
+/ml/experiments/npu_alignment/
 Pipeline_verbesserungen.txt
 To Do.md
 COMMANDS.md
